@@ -46,7 +46,55 @@ request denied for any other reason must not use one up.
 | `internal/session` | Active-stream tracking with a lease (renewed by each license request) and device revocation. |
 | `internal/license` | HTTP handlers for each DRM system and the shared authorisation pipeline. |
 | `internal/config` | `opendrm.json` loading and defaults. |
-| `cmd/opendrm` | CLI: `serve`, `keys`, `token`, `version`. |
+| `internal/db` | Postgres pool and embedded, numbered SQL migrations (plus River's). |
+| `internal/tenant` | Tenants, hosts, per-tenant policies and keys; resolves each license request to a tenant by Host. |
+| `internal/events` | Transactional outbox: an event row is written in the same transaction as the change it describes, and a River job per webhook endpoint delivers it. |
+| `internal/jobs` | River client: webhook delivery and the hourly purge of deleted tenants. |
+| `internal/usage` | Licenses granted/denied and peak streams per tenant per day. |
+| `internal/entitlement` | Verifies Enterprise license files offline (ed25519) and decides edition limits. |
+| `internal/admin` | Admin HTTP API (`/admin/v1`), bearer-token protected, on its own listener. |
+| `cmd/opendrm` | CLI: `serve`, `migrate`, `keys`, `token`, `version`. |
+
+## Two modes
+
+| | File mode | Postgres mode |
+|---|---|---|
+| Turned on by | no `OPENDRM_DATABASE_URL` | `OPENDRM_DATABASE_URL` set |
+| Tenants | one | one (Community) or as many as the license allows |
+| Keys | `data/keys.json` | `content_keys`, wrapped with the tenant's data key |
+| Admin API, webhooks, usage | no | yes |
+
+In Postgres mode each tenant has a random 32-byte data key, stored wrapped by
+the master key with the tenant id as associated data. Content keys and the
+tenant's token secret are wrapped by that data key. A key row copied to
+another tenant cannot be unwrapped there, and purging a tenant destroys its
+data key, so its content keys are unrecoverable even from backups taken
+after the purge.
+
+Deleting a tenant stops its playback at once; it can be restored for 7 days,
+after which the hourly purge job removes it. Events and usage rows remain.
+
+## Events
+
+Every change writes an event row in the same transaction (tenant created,
+suspended, resumed, deleted, restored, purged; host added or removed; token
+secret rotated; key created; policy updated or deleted; license file
+uploaded). Event writes take an advisory lock until commit, so sequence
+numbers become visible in order and `GET /admin/v1/events?after=<seq>` never
+skips one. For each configured webhook a River job posts the event as a
+CloudEvent (`type` prefixed `org.opendrm.`, extensions `tenantid` and
+`sequence`), signed the Standard Webhooks way. Deliveries retry with backoff
+for about a day; a 410 answer stops them.
+
+## Enterprise license file
+
+A license file is JSON holding a base64 payload and an ed25519 signature,
+issued by Shipscale. openDRM verifies it offline against public keys built
+into the binary (`internal/entitlement/keys`) and never phones home. It can
+be put on disk (`license_file` in opendrm.json) or uploaded with
+`PUT /admin/v1/license`; the one that expires last wins. When it expires,
+playback is not affected: for 30 days nothing new can be added that needs
+Enterprise, after which Community limits apply.
 
 Client SDKs live in separate Apache-2.0 repositories under
 [opendrm-org](https://github.com/opendrm-org), starting with

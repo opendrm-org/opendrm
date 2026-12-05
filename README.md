@@ -19,6 +19,15 @@ Phase 1 (license server) works today:
 - Hardware-only keys (e.g. 1080p) are never released to software-only systems
 - Content keys wrapped with a master key (AES-256-GCM) at rest
 
+With Postgres (set `OPENDRM_DATABASE_URL`) it also gives you:
+
+- Tenants, each served on its own hostnames, with its own data key, policies
+  and token secret (Community serves one; an Enterprise license adds more)
+- An admin API on a separate port, used by the console and openDRM Cloud
+- Signed webhooks for every change (CloudEvents, Standard Webhooks signatures)
+  and an event feed you can poll
+- Daily usage: licenses granted and denied, peak streams
+
 Widevine and FairPlay backends come next, once credentials from Google and
 Apple arrive. See [docs/architecture.md](docs/architecture.md) and
 [docs/getting-drm-credentials.md](docs/getting-drm-credentials.md).
@@ -44,12 +53,27 @@ curl -X POST localhost:8080/v1/license/clearkey \
   -d '{"kids":["<base64url kid>"],"type":"temporary"}'
 ```
 
+## Run with Postgres
+
+```sh
+export OPENDRM_DATABASE_URL=postgres://opendrm:secret@localhost:5432/opendrm
+export OPENDRM_ADMIN_TOKEN=$(openssl rand -hex 32)
+bin/opendrm serve          # migrates, then serves :8080 and the admin API on 127.0.0.1:8081
+
+# already have keys from file mode? copy them in (same master key):
+bin/opendrm keys import -from data/keys.json
+
+curl -H "Authorization: Bearer $OPENDRM_ADMIN_TOKEN" localhost:8081/admin/v1/instance
+```
+
+The admin API is described in [docs/admin-api.md](docs/admin-api.md).
+
 ## Layout
 
 | Path | |
 |---|---|
 | `cmd/opendrm` | server and CLI |
-| `internal/` | key store, tokens, policy, sessions, license endpoints |
+| `internal/` | key store, tokens, policy, sessions, license endpoints, tenants, admin API, events, jobs |
 | `web/` | Vue console (coming) |
 | `docs/` | architecture and credential guides |
 

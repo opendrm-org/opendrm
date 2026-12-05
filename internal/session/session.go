@@ -72,6 +72,26 @@ func (t *Tracker) Active(viewer string, now time.Time) []string {
 	return out
 }
 
+// Count returns how many streams are live across all viewers.
+func (t *Tracker) Count(now time.Time) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := 0
+	for viewer, devs := range t.streams {
+		for d, exp := range devs {
+			if now.Before(exp) {
+				n++
+			} else {
+				delete(devs, d)
+			}
+		}
+		if len(devs) == 0 {
+			delete(t.streams, viewer)
+		}
+	}
+	return n
+}
+
 // Revocations is the set of devices an admin has signed out.
 type Revocations struct {
 	mu      sync.RWMutex

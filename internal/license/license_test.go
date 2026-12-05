@@ -23,6 +23,7 @@ var secret = []byte("shared-with-backend")
 
 type fixture struct {
 	svc    *Service
+	tenant *Tenant
 	srv    *httptest.Server
 	now    time.Time
 	sd, hd keystore.ContentKey
@@ -39,7 +40,8 @@ func newFixture(t *testing.T) *fixture {
 	hd, _ := store.Generate("ip-c3", "1080p", "paid-members", true)
 
 	f := &fixture{now: time.Unix(1_800_000_000, 0), sd: sd, hd: hd}
-	f.svc = &Service{
+	f.tenant = &Tenant{
+		ID:   "default",
 		Keys: store,
 		Policies: map[string]policy.Policy{"paid-members": {
 			Name:             "paid-members",
@@ -48,10 +50,13 @@ func newFixture(t *testing.T) *fixture {
 			MaxStreams:       2,
 			BlockedCountries: []string{"AE"},
 		}},
-		TokenSecret:    secret,
+		TokenSecret: secret,
+		Streams:     session.NewTracker(10 * time.Minute),
+		Revoked:     session.NewRevocations(),
+	}
+	f.svc = &Service{
+		Tenants:        Single{f.tenant},
 		TokenLeeway:    5 * time.Second,
-		Streams:        session.NewTracker(10 * time.Minute),
-		Revoked:        session.NewRevocations(),
 		CountryHeader:  "CF-IPCountry",
 		AllowedOrigins: []string{"https://app.happythoughts.in"},
 		Now:            func() time.Time { return f.now },
@@ -155,13 +160,13 @@ func TestDenials(t *testing.T) {
 		{name: "token for another title", token: func(f *fixture, t *testing.T) string {
 			return f.token(t, map[string]any{"title": "other-title"})
 		}, status: 403, reason: "not_entitled"},
-		{name: "revoked device", setup: func(f *fixture) { f.svc.Revoked.Revoke("user_8812", "pixel8") }, status: 403, reason: "device_revoked"},
+		{name: "revoked device", setup: func(f *fixture) { f.tenant.Revoked.Revoke("user_8812", "pixel8") }, status: 403, reason: "device_revoked"},
 		{name: "blocked country", headers: map[string]string{"CF-IPCountry": "AE"}, status: 403, reason: "geo_blocked"},
 		{name: "only hardware keys requested", kids: func(f *fixture) []keystore.KeyID { return []keystore.KeyID{f.hd.KID} }, status: 403, reason: "security_level"},
 		{name: "unknown key", kids: func(f *fixture) []keystore.KeyID { return []keystore.KeyID{{0xde, 0xad}} }, status: 404, reason: "unknown_key"},
 		{name: "third device", setup: func(f *fixture) {
-			f.svc.Streams.Acquire("user_8812", "web", 2, f.now)
-			f.svc.Streams.Acquire("user_8812", "ipad", 2, f.now)
+			f.tenant.Streams.Acquire("user_8812", "web", 2, f.now)
+			f.tenant.Streams.Acquire("user_8812", "ipad", 2, f.now)
 		}, status: 403, reason: "concurrency"},
 	}
 	for _, tc := range cases {
