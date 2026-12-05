@@ -18,15 +18,44 @@ import (
 	"github.com/opendrm-org/opendrm/internal/token"
 )
 
-// Service holds everything the license endpoints need.
-type Service struct {
+// Tenant is everything one operator's license requests need. A Community
+// deployment has a single tenant; an Enterprise or Cloud deployment resolves
+// one per request (by hostname).
+type Tenant struct {
+	ID          string
 	Keys        keystore.Store
 	Policies    map[string]policy.Policy
 	TokenSecret []byte
-	// TokenLeeway absorbs clock skew between the operator's backend and opendrm.
-	TokenLeeway time.Duration
 	Streams     *session.Tracker
 	Revoked     *session.Revocations
+}
+
+// Resolver finds the tenant a request is for.
+type Resolver interface {
+	Resolve(r *http.Request) (*Tenant, error)
+}
+
+// Resolver errors. Any other error is answered with 500.
+var (
+	ErrUnknownTenant   = errors.New("no tenant serves this host")
+	ErrTenantSuspended = errors.New("tenant suspended")
+)
+
+// Single always resolves to the same tenant.
+type Single struct{ Tenant *Tenant }
+
+func (s Single) Resolve(*http.Request) (*Tenant, error) { return s.Tenant, nil }
+
+// Usage counts license decisions per tenant. It never affects a decision.
+type Usage interface {
+	Licensed(tenantID string, granted bool)
+}
+
+// Service holds everything the license endpoints need.
+type Service struct {
+	Tenants Resolver
+	// TokenLeeway absorbs clock skew between the operator's backend and opendrm.
+	TokenLeeway time.Duration
 	// CountryHeader is set by the CDN or proxy in front of opendrm,
 	// e.g. "CF-IPCountry" (Cloudflare) or "CloudFront-Viewer-Country".
 	CountryHeader string
@@ -34,6 +63,8 @@ type Service struct {
 	AllowedOrigins []string
 	Now            func() time.Time
 	Log            *slog.Logger
+	// Usage is optional.
+	Usage Usage
 }
 
 const maxBody = 64 << 10
@@ -66,11 +97,11 @@ type grant struct {
 
 // authorize runs the checks in the order the console's license log shows them.
 // software is true for systems without hardware protection (ClearKey, HLS-AES).
-func (s *Service) authorize(r *http.Request, kids []keystore.KeyID, software bool) (*grant, *denial) {
+func (s *Service) authorize(r *http.Request, t *Tenant, kids []keystore.KeyID, software bool) (*grant, *denial) {
 	now := s.Now()
 
 	// 1. Token signature and expiry.
-	claims, err := token.Verify(s.TokenSecret, bearer(r), now, s.TokenLeeway)
+	claims, err := token.Verify(t.TokenSecret, bearer(r), now, s.TokenLeeway)
 	if errors.Is(err, token.ErrExpired) {
 		return nil, &denial{Status: http.StatusUnauthorized, Reason: policy.ReasonTokenExpired}
 	}
@@ -83,12 +114,12 @@ func (s *Service) authorize(r *http.Request, kids []keystore.KeyID, software boo
 	var policies []policy.Policy
 	seen := map[string]bool{}
 	for _, kid := range kids {
-		ck, err := s.Keys.Get(kid)
+		ck, err := t.Keys.Get(kid)
 		if errors.Is(err, keystore.ErrNotFound) {
 			return nil, &denial{Status: http.StatusNotFound, Reason: policy.ReasonUnknownKey, Detail: map[string]any{"kid": kid.String()}}
 		}
 		if err != nil {
-			s.Log.Error("key lookup failed", "kid", kid.String(), "err", err)
+			s.Log.Error("key lookup failed", "tenant", t.ID, "kid", kid.String(), "err", err)
 			return nil, &denial{Status: http.StatusInternalServerError, Reason: "internal_error"}
 		}
 		if ck.Title != claims.Title {
@@ -96,9 +127,9 @@ func (s *Service) authorize(r *http.Request, kids []keystore.KeyID, software boo
 				Detail: map[string]any{"token_title": claims.Title, "key_title": ck.Title}}
 		}
 		if !seen[ck.Policy] {
-			p, ok := s.Policies[ck.Policy]
+			p, ok := t.Policies[ck.Policy]
 			if !ok {
-				s.Log.Error("key refers to unknown policy", "kid", kid.String(), "policy", ck.Policy)
+				s.Log.Error("key refers to unknown policy", "tenant", t.ID, "kid", kid.String(), "policy", ck.Policy)
 				return nil, &denial{Status: http.StatusInternalServerError, Reason: "internal_error"}
 			}
 			seen[ck.Policy] = true
@@ -122,7 +153,7 @@ func (s *Service) authorize(r *http.Request, kids []keystore.KeyID, software boo
 	if device == "" {
 		device = "default"
 	}
-	if s.Revoked.IsRevoked(claims.Subject, device, claims.IssuedAt) {
+	if t.Revoked.IsRevoked(claims.Subject, device, claims.IssuedAt) {
 		return nil, &denial{Status: http.StatusForbidden, Reason: policy.ReasonDeviceRevoked}
 	}
 
@@ -158,7 +189,7 @@ func (s *Service) authorize(r *http.Request, kids []keystore.KeyID, software boo
 			limit = p.MaxStreams
 		}
 	}
-	if ok, active := s.Streams.Acquire(claims.Subject, device, limit, now); !ok {
+	if ok, active := t.Streams.Acquire(claims.Subject, device, limit, now); !ok {
 		return nil, &denial{Status: http.StatusForbidden, Reason: policy.ReasonConcurrency,
 			Detail: map[string]any{"active": active, "limit": limit}}
 	}
@@ -202,11 +233,18 @@ func (s *Service) clearKey(w http.ResponseWriter, r *http.Request) {
 		kids = append(kids, kid)
 	}
 
-	g, d := s.authorize(r, kids, true)
-	if d != nil {
-		s.deny(w, r, "clearkey", d)
-		return
+	t, d := s.tenant(r)
+	if d == nil {
+		var g *grant
+		if g, d = s.authorize(r, t, kids, true); d == nil {
+			s.sendClearKey(w, r, t, req.Type, g)
+			return
+		}
 	}
+	s.deny(w, r, t, "clearkey", d)
+}
+
+func (s *Service) sendClearKey(w http.ResponseWriter, r *http.Request, t *Tenant, typ string, g *grant) {
 	type jwk struct {
 		Kty string `json:"kty"`
 		Kid string `json:"kid"`
@@ -215,14 +253,14 @@ func (s *Service) clearKey(w http.ResponseWriter, r *http.Request) {
 	resp := struct {
 		Keys []jwk  `json:"keys"`
 		Type string `json:"type"`
-	}{Type: req.Type}
+	}{Type: typ}
 	if resp.Type == "" {
 		resp.Type = "temporary"
 	}
 	for _, ck := range g.keys {
 		resp.Keys = append(resp.Keys, jwk{Kty: "oct", Kid: ck.KID.Base64URL(), K: b64url(ck.Key[:])})
 	}
-	s.granted(r, "clearkey", g)
+	s.granted(r, t, "clearkey", g)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -234,24 +272,51 @@ func (s *Service) hlsKey(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"granted": false, "reason": "bad_request", "message": err.Error()})
 		return
 	}
-	g, d := s.authorize(r, []keystore.KeyID{kid}, true)
+	t, d := s.tenant(r)
+	var g *grant
+	if d == nil {
+		g, d = s.authorize(r, t, []keystore.KeyID{kid}, true)
+	}
 	if d != nil {
-		s.deny(w, r, "hls-aes", d)
+		s.deny(w, r, t, "hls-aes", d)
 		return
 	}
-	s.granted(r, "hls-aes", g)
+	s.granted(r, t, "hls-aes", g)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	w.Write(g.keys[0].Key[:])
 }
 
-func (s *Service) deny(w http.ResponseWriter, r *http.Request, system string, d *denial) {
+// tenant resolves the request's tenant, or explains why there is none.
+func (s *Service) tenant(r *http.Request) (*Tenant, *denial) {
+	t, err := s.Tenants.Resolve(r)
+	switch {
+	case err == nil:
+		return t, nil
+	case errors.Is(err, ErrUnknownTenant):
+		return nil, &denial{Status: http.StatusNotFound, Reason: policy.ReasonUnknownService}
+	case errors.Is(err, ErrTenantSuspended):
+		return nil, &denial{Status: http.StatusForbidden, Reason: policy.ReasonServiceSuspended}
+	default:
+		s.Log.Error("tenant lookup failed", "host", r.Host, "err", err)
+		return nil, &denial{Status: http.StatusInternalServerError, Reason: "internal_error"}
+	}
+}
+
+func (s *Service) deny(w http.ResponseWriter, r *http.Request, t *Tenant, system string, d *denial) {
 	msg := policy.Messages[d.Reason]
 	if msg == "" {
 		msg = "Something went wrong. Try again in a moment."
 	}
-	s.Log.Info("license", "system", system, "outcome", "denied", "reason", d.Reason, "detail", d.Detail, "remote", r.RemoteAddr)
+	tenantID := ""
+	if t != nil {
+		tenantID = t.ID
+		if s.Usage != nil && d.Status != http.StatusInternalServerError {
+			s.Usage.Licensed(t.ID, false)
+		}
+	}
+	s.Log.Info("license", "tenant", tenantID, "system", system, "outcome", "denied", "reason", d.Reason, "detail", d.Detail, "remote", r.RemoteAddr)
 	body := map[string]any{"granted": false, "reason": d.Reason, "message": msg}
 	if d.Detail != nil {
 		body["detail"] = d.Detail
@@ -259,8 +324,11 @@ func (s *Service) deny(w http.ResponseWriter, r *http.Request, system string, d 
 	writeJSON(w, d.Status, body)
 }
 
-func (s *Service) granted(r *http.Request, system string, g *grant) {
-	s.Log.Info("license", "system", system, "outcome", "granted",
+func (s *Service) granted(r *http.Request, t *Tenant, system string, g *grant) {
+	if s.Usage != nil {
+		s.Usage.Licensed(t.ID, true)
+	}
+	s.Log.Info("license", "tenant", t.ID, "system", system, "outcome", "granted",
 		"title", g.claims.Title, "viewer", g.claims.Subject, "device", g.claims.Device,
 		"keys", len(g.keys), "hardware_keys_withheld", g.omitted, "remote", r.RemoteAddr)
 }
