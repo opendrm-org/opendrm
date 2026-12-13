@@ -83,7 +83,9 @@ uploaded). Event writes take an advisory lock until commit, so sequence
 numbers become visible in order and `GET /admin/v1/events?after=<seq>` never
 skips one. For each configured webhook a River job posts the event as a
 CloudEvent (`type` prefixed `org.opendrm.`, extensions `tenantid` and
-`sequence`), signed the Standard Webhooks way. Deliveries retry with backoff
+`sequence`), signed the Standard Webhooks way. Give the secret as `whsec_` plus base64
+(`echo whsec_$(openssl rand -base64 32)`) and receivers can verify with any
+Standard Webhooks library using the same string. Deliveries retry with backoff
 for about a day; a 410 answer stops them.
 
 ## Enterprise license file

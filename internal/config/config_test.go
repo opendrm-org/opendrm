@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,5 +57,28 @@ func TestTokenSecret(t *testing.T) {
 	t.Setenv("OPENDRM_TEST_SECRET", strings.Repeat("x", 32))
 	if s, err := c.TokenSecret(); err != nil || len(s) != 32 {
 		t.Fatalf("secret: %v", err)
+	}
+}
+
+func TestWebhookSecretForms(t *testing.T) {
+	raw := bytes.Repeat([]byte{9}, 32)
+	cases := []struct {
+		val  string
+		want []byte
+		ok   bool
+	}{
+		{"whsec_" + base64.StdEncoding.EncodeToString(raw), raw, true},
+		{"plain-secret-plain-secret-plain", []byte("plain-secret-plain-secret-plain"), true},
+		{"whsec_not*base64", nil, false},
+		{"whsec_" + base64.StdEncoding.EncodeToString(raw[:8]), nil, false},
+		{"short", nil, false},
+	}
+	for _, c := range cases {
+		t.Setenv("HOOK_SECRET", c.val)
+		cfg := &Config{Webhooks: []Webhook{{URL: "https://example.com/h", SecretEnv: "HOOK_SECRET"}}}
+		got, err := cfg.WebhookSecrets()
+		if c.ok != (err == nil) || (c.ok && !bytes.Equal(got[0], c.want)) {
+			t.Errorf("%q: got %q, %v", c.val, got, err)
+		}
 	}
 }

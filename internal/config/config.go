@@ -2,12 +2,14 @@
 package config
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/opendrm-org/opendrm/internal/policy"
 )
@@ -167,15 +169,35 @@ func (c *Config) AdminToken() (string, error) {
 	return t, nil
 }
 
-// WebhookSecrets reads each webhook's signing secret, in order.
+// WebhookSecrets reads each webhook's signing key, in order. A secret in the
+// Standard Webhooks form, "whsec_" followed by base64, is decoded so that
+// receivers using a Standard Webhooks library verify with the same string.
+// Any other value is used as raw bytes.
 func (c *Config) WebhookSecrets() ([][]byte, error) {
 	out := make([][]byte, len(c.Webhooks))
 	for i, w := range c.Webhooks {
-		s := os.Getenv(w.SecretEnv)
-		if len(s) < 24 {
-			return nil, fmt.Errorf("set %s to the signing secret for %s (at least 24 characters)", w.SecretEnv, w.URL)
+		key, err := webhookKey(os.Getenv(w.SecretEnv))
+		if err != nil {
+			return nil, fmt.Errorf("%s (the signing secret for %s): %w", w.SecretEnv, w.URL, err)
 		}
-		out[i] = []byte(s)
+		out[i] = key
 	}
 	return out, nil
+}
+
+func webhookKey(s string) ([]byte, error) {
+	if rest, ok := strings.CutPrefix(s, "whsec_"); ok {
+		key, err := base64.StdEncoding.DecodeString(rest)
+		if err != nil {
+			return nil, errors.New(`text after "whsec_" must be base64 (try: echo whsec_$(openssl rand -base64 32))`)
+		}
+		if len(key) < 24 {
+			return nil, errors.New("must decode to at least 24 bytes")
+		}
+		return key, nil
+	}
+	if len(s) < 24 {
+		return nil, errors.New("set it to at least 24 characters (try: echo whsec_$(openssl rand -base64 32))")
+	}
+	return []byte(s), nil
 }
