@@ -1,8 +1,9 @@
 # opendrm architecture
 
-opendrm is a self-hosted DRM control plane: key store, license server, policy
-engine, packager and console. Operators run it on their own servers. Nobody is
-billed per device, per license or per customer.
+opendrm is a self-hosted DRM control plane. Phase 1 (built) is the key store,
+license server and policy engine. The packager and the console are planned
+(see Phases). Operators run it on their own servers. Nobody is billed per
+device, per license or per customer.
 
 The UI/UX for every surface is designed in Paper:
 "opendrm — Design Language & Product UI".
@@ -11,15 +12,16 @@ The UI/UX for every surface is designed in Paper:
 
 | Piece | Language | Notes |
 |---|---|---|
-| Server: license server, key store, policy, packager, CLI | Go | One static binary (`opendrm`), one Docker image |
-| Console and website | Vue.js (TypeScript) | Built to static files, served by the Go binary |
-| Playback-token SDK | Python first (`pip install opendrm`), Node next | Used by the operator's backend |
-| Players | Shaka (web), Media3 (Android), AVPlayer (iOS), expo-video | Configuration only, no fork |
+| Server: license server, key store, policy, CLI (packager planned) | Go | One static binary (`opendrm`). A Docker image is planned; there is no Dockerfile yet |
+| Console and website (planned) | Vue.js (TypeScript) | Not built yet. Intended to build to static files served by the Go binary |
+| Playback-token SDK | Python first, Node next (planned) | Used by the operator's backend. The Python SDK is not on PyPI yet; install it from its repository |
+| Players | Shaka (web), Media3 (Android), AVPlayer (iOS), expo-video | Intended to need configuration only, no fork. Not tested yet |
 
 ## Request flow (every play)
 
 ```
-player ──(license challenge + Bearer playback token)──► opendrm /v1/license/{system}
+player ──(license challenge + Bearer playback token)──► opendrm /v1/license/clearkey
+                                                         or /v1/hls-key/{kid}
                                                          │
                                   1. token signature      │  invalid_token
                                   2. token age            │  token_expired

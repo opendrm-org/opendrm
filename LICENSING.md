@@ -17,10 +17,14 @@ per-license, per-device or per-viewer fees, if:
 - it protects video that **your organization** owns or may distribute, and
 - one deployment serves **one tenant**: your organization.
 
-That includes Widevine, FairPlay, PlayReady, ClearKey and HLS-AES licensing,
-packaging, policies, sessions and device limits, signed CDN URLs, the console
-with email, password, two-factor and passkey sign-in, fixed roles, a 30-day
-security audit log, backups, health checks, webhooks and the API.
+Built today, and covered by that grant: ClearKey and HLS-AES licensing,
+policies, stream limits per account and the health check.
+
+Roadmap, not built yet: Widevine, FairPlay and PlayReady licensing, packaging,
+signed CDN URLs, the console (with email, password, two-factor and passkey
+sign-in, fixed roles and a 30-day security audit log), backups, webhooks and an
+admin API. The intent is to ship these under the same grant, but nothing here
+promises them or a date.
 
 Agencies and contractors may install and run openDRM **for a client**, as long
 as it runs in the client's own infrastructure and serves only that client.
@@ -31,8 +35,8 @@ as it runs in the client's own infrastructure and serves only that client.
 - Serving more than one tenant from one deployment.
 - Offering openDRM, or a service built mainly on it, as a hosted, managed,
   embedded or white-labelled service.
-- Enterprise features, unlocked by a signed license file that is checked
-  offline (openDRM never phones home):
+- Enterprise features (planned, none exist in the code yet), to be unlocked by a
+  signed license file that is checked offline (openDRM never phones home):
   - single sign-on (SAML, OIDC), enforced SSO and SCIM provisioning
   - custom roles and fine-grained permissions
   - full audit history, retention beyond 30 days, SIEM and syslog export
@@ -46,20 +50,21 @@ as it runs in the client's own infrastructure and serves only that client.
 
 | Offer | For |
 |---|---|
-| **openDRM Cloud** | Teams that want openDRM run for them. Flat plans, no per-license fees. |
-| **Enterprise license** | Organizations that self-host and need the features above. |
-| **Setup services** | Help getting Widevine, FairPlay and PlayReady credentials and integrating. |
+| **openDRM Cloud** (planned, not available yet) | Teams that want openDRM run for them. Flat plans, no per-license fees. |
+| **Enterprise license** (planned, not available yet) | Organizations that self-host and need the features above. |
+| **Setup services** (planned, not available yet) | Help getting Widevine, FairPlay and PlayReady credentials and integrating. Those DRM systems are themselves roadmap items. |
 
 openDRM never charges per license, per play or per device, on any plan.
 
 ## SDKs
 
 The SDKs live in their own repositories under
-[github.com/opendrm-org](https://github.com/opendrm-org): token SDKs
-(`opendrm-python`, `opendrm-js`, `opendrm-go`) and player SDKs
-(`opendrm-js`, `opendrm-android`, `opendrm-ios`, `opendrm-flutter`). They are
-licensed under the Apache License, Version 2.0, so you can ship them inside
-your own apps without restriction.
+[github.com/opendrm-org](https://github.com/opendrm-org). Only `opendrm-python`
+(playback-token signing) exists today. The token SDKs (`opendrm-js`,
+`opendrm-go`) and player SDKs (`opendrm-js`, `opendrm-android`, `opendrm-ios`,
+`opendrm-flutter`) are planned and their repositories are empty. The SDKs are
+licensed under the Apache License, Version 2.0 (`opendrm-python` carries that
+license today), so you can ship them inside your own apps without restriction.
 
 ## Contributing
 
