@@ -27,6 +27,7 @@ import (
 	"github.com/opendrm-org/opendrm/internal/db"
 	"github.com/opendrm-org/opendrm/internal/entitlement"
 	"github.com/opendrm-org/opendrm/internal/events"
+	"github.com/opendrm-org/opendrm/internal/fairplay"
 	"github.com/opendrm-org/opendrm/internal/keystore"
 	"github.com/opendrm-org/opendrm/internal/policy"
 	"github.com/opendrm-org/opendrm/internal/tenant"
@@ -91,6 +92,10 @@ func (a *API) Handler() http.Handler {
 
 	m.HandleFunc("GET /admin/v1/tenants/{id}/keys", a.listKeys)
 	m.HandleFunc("POST /admin/v1/tenants/{id}/keys", a.createKey)
+
+	m.HandleFunc("GET /admin/v1/tenants/{id}/fairplay", a.getFairPlay)
+	m.HandleFunc("PUT /admin/v1/tenants/{id}/fairplay", a.putFairPlay)
+	m.HandleFunc("DELETE /admin/v1/tenants/{id}/fairplay", a.deleteFairPlay)
 
 	m.HandleFunc("GET /admin/v1/tenants/{id}/usage", a.tenantUsage)
 	m.HandleFunc("GET /admin/v1/usage", a.allUsage)
@@ -157,6 +162,7 @@ func (a *API) failErr(w http.ResponseWriter, r *http.Request, err error) {
 		{tenant.ErrRestoreGone, http.StatusGone, "restore_window_passed"},
 		{tenant.ErrHostTaken, http.StatusConflict, "host_taken"},
 		{tenant.ErrNoSecret, http.StatusConflict, "secret_from_environment"},
+		{fairplay.ErrNotConfigured, http.StatusNotFound, "fairplay_not_configured"},
 		{entitlement.ErrLimit, http.StatusForbidden, "edition_limit"},
 		{entitlement.ErrMalformed, http.StatusBadRequest, "license_malformed"},
 		{entitlement.ErrUnknownKey, http.StatusBadRequest, "license_unknown_key"},

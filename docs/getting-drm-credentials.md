@@ -15,22 +15,35 @@ PlayReady is not needed for these targets.
 
 ## FairPlay Streaming
 
-1. Sign in to <https://developer.apple.com/streaming/fps/> as the **Account
-   Holder**. Admins and developers see "Your account can't access this page".
-2. Request the FairPlay Streaming deployment package. The form asks, among other
-   things:
-   - whether this is your first FPS credentials request;
-   - whether the account holder owns, or is licensed to use, the content;
-   - a description of your streaming service.
-3. Apple approves only teams that provide a streaming service to consumers.
-   Expect a few days; some requests take longer.
-4. Once approved, follow Apple's instructions in the package to create:
-   - the **FPS certificate** (public, sent to players),
-   - the **private key** for that certificate,
-   - the **Application Secret key (ASk)**.
+Apple issues FairPlay credentials only to the **Account Holder** of an Apple
+Developer account that owns, or is licensed to stream, the content. A DRM
+vendor can't request them on your behalf; you request them, and openDRM (or
+openDRM Cloud) uses them.
 
-   Store the private key and ASk in your secret manager. If you lose them you
-   must request again, and every existing license flow breaks.
+1. Sign in to <https://developer.apple.com/streaming/fps/> as the Account
+   Holder (admins and developers see "Your account can't access this page")
+   and request FairPlay Streaming access. The form asks whether you own or
+   license the content and what your service is. Expect a few days.
+2. Once approved, make two private keys and certificate signing requests:
+
+   ```sh
+   openssl req -new -newkey rsa:1024 -nodes -keyout priv_key_1024.pem -out csr_1024.csr \
+     -subj "/CN=Your Company FairPlay/O=Your Company/C=US"
+   openssl req -new -newkey rsa:2048 -nodes -keyout priv_key_2048.pem -out csr_2048.csr \
+     -subj "/CN=Your Company FairPlay/O=Your Company/C=US"
+   ```
+
+   If you already have a 1024-bit FairPlay key you may reuse it. openDRM Cloud's
+   FairPlay setup page generates these for you.
+3. In **Certificates, IDs & Profiles → Certificates → +**, choose **FairPlay
+   Streaming Certificate**, pick the current SDK version, upload both CSRs and
+   download `fps_bundle.zip`. It holds `fps_certificate.bin` and
+   `provisioning_data.bin`.
+4. Give openDRM the certificate, the provisioning data and both private keys:
+   see [fairplay.md](fairplay.md).
+
+Keep the private keys in a secret manager. If you lose them you must request a
+new certificate, and players using the old one stop working.
 
 ## Widevine
 

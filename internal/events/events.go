@@ -36,6 +36,8 @@ const (
 	PolicyUpdated   = "policy.updated"
 	PolicyDeleted   = "policy.deleted"
 	LicenseUploaded = "license_file.uploaded"
+	FairPlaySet     = "fairplay.credentials_set"
+	FairPlayRemoved = "fairplay.credentials_removed"
 )
 
 // TypePrefix is prepended to Type in CloudEvents.
