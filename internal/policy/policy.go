@@ -2,6 +2,8 @@
 package policy
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -17,18 +19,23 @@ const (
 	ReasonSecurityLevel = "security_level"
 	ReasonConcurrency   = "concurrency"
 	ReasonUnknownKey    = "unknown_key"
+	// The request's host belongs to no tenant, or the tenant is suspended.
+	ReasonUnknownService   = "unknown_service"
+	ReasonServiceSuspended = "service_suspended"
 )
 
 // Messages are written for viewers, not operators. Players may show them as is.
 var Messages = map[string]string{
-	ReasonInvalidToken:  "We couldn't confirm your account. Sign in again to watch.",
-	ReasonTokenExpired:  "Your session timed out. Press play again.",
-	ReasonNotEntitled:   "Your plan doesn't include this title.",
-	ReasonDeviceRevoked: "This device was signed out. Sign in again to watch here.",
-	ReasonGeoBlocked:    "This title isn't available in your country.",
-	ReasonSecurityLevel: "This device can't play this quality securely.",
-	ReasonConcurrency:   "You're watching on too many devices. Stop one to watch here.",
-	ReasonUnknownKey:    "This title isn't ready to play yet.",
+	ReasonInvalidToken:     "We couldn't confirm your account. Sign in again to watch.",
+	ReasonTokenExpired:     "Your session timed out. Press play again.",
+	ReasonNotEntitled:      "Your plan doesn't include this title.",
+	ReasonDeviceRevoked:    "This device was signed out. Sign in again to watch here.",
+	ReasonGeoBlocked:       "This title isn't available in your country.",
+	ReasonSecurityLevel:    "This device can't play this quality securely.",
+	ReasonConcurrency:      "You're watching on too many devices. Stop one to watch here.",
+	ReasonUnknownKey:       "This title isn't ready to play yet.",
+	ReasonUnknownService:   "This video service isn't set up here.",
+	ReasonServiceSuspended: "This video service is paused. Try again later.",
 }
 
 // Seconds is a duration written as a whole number of seconds in JSON config.
@@ -49,6 +56,25 @@ type Policy struct {
 	MaxStreams int `json:"max_streams,omitempty"`
 	// BlockedCountries are ISO 3166-1 alpha-2 codes.
 	BlockedCountries []string `json:"blocked_countries,omitempty"`
+}
+
+// Validate reports a policy that cannot be applied.
+func (p Policy) Validate() error {
+	if p.Name == "" {
+		return errors.New("policy needs a name")
+	}
+	if len(p.Name) > 64 || strings.ContainsAny(p.Name, " /\\\t\n") {
+		return fmt.Errorf("policy name %q: use up to 64 characters without spaces or slashes", p.Name)
+	}
+	if p.MaxStreams < 0 || p.MaxTokenAge < 0 {
+		return fmt.Errorf("policy %q has a negative limit", p.Name)
+	}
+	for _, c := range p.BlockedCountries {
+		if len(c) != 2 {
+			return fmt.Errorf("policy %q: blocked country %q is not a two-letter ISO code", p.Name, c)
+		}
+	}
+	return nil
 }
 
 // Claim is the subset of a playback token a policy looks at.
