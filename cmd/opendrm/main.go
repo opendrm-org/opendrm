@@ -29,6 +29,7 @@ import (
 	"github.com/opendrm-org/opendrm/internal/admin"
 	"github.com/opendrm-org/opendrm/internal/config"
 	"github.com/opendrm-org/opendrm/internal/db"
+	"github.com/opendrm-org/opendrm/internal/fairplay"
 	"github.com/opendrm-org/opendrm/internal/keystore"
 	"github.com/opendrm-org/opendrm/internal/license"
 	"github.com/opendrm-org/opendrm/internal/policy"
@@ -140,6 +141,16 @@ func serve(args []string) error {
 	servers := []*http.Server{}
 	mode := "file"
 
+	defaultFairPlay, err := cfg.FairPlayCredentials()
+	if err != nil {
+		return err
+	}
+	if cfg.FairPlay != nil {
+		svc.FairPlay = &fairplay.Client{URL: cfg.FairPlay.KSMURL}
+		svc.FairPlayLease = seconds(cfg.FairPlay.LeaseSeconds)
+		log.Info("fairplay enabled", "ksm", cfg.FairPlay.KSMURL, "default_tenant_credentials", defaultFairPlay != nil)
+	}
+
 	if cfg.DatabaseURL() == "" {
 		_, store, err := loadStore(*cfgPath)
 		if err != nil {
@@ -159,6 +170,7 @@ func serve(args []string) error {
 			TokenSecret: secret,
 			Streams:     session.NewTracker(seconds(cfg.StreamLeaseSeconds)),
 			Revoked:     session.NewRevocations(),
+			FairPlay:    fairplay.Static{Credentials: defaultFairPlay},
 		}}
 	} else {
 		mode = "postgres"
@@ -170,6 +182,7 @@ func serve(args []string) error {
 		if err != nil {
 			return err
 		}
+		app.resolver.DefaultFairPlay = defaultFairPlay
 		defer app.Close()
 		svc.Tenants = app.resolver
 

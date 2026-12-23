@@ -13,6 +13,8 @@ Phase 1 (license server) works today:
 
 - ClearKey licenses for Chrome, Firefox, Edge and Android
 - HLS AES-128 key delivery for Safari and iOS
+- FairPlay Streaming licenses for Safari and Apple devices, using your own
+  Apple credentials and Apple's Key Server Module ([docs/fairplay.md](docs/fairplay.md))
 - Playback tokens signed by your backend (Python SDK:
   [opendrm-python](https://github.com/opendrm-org/opendrm-python))
 - Policies: required claims, token age, streams at once, blocked countries
@@ -28,8 +30,8 @@ With Postgres (set `OPENDRM_DATABASE_URL`) it also gives you:
   and an event feed you can poll
 - Daily usage: licenses granted and denied, peak streams
 
-Widevine and FairPlay backends come next, once credentials from Google and
-Apple arrive. See [docs/architecture.md](docs/architecture.md) and
+The Widevine backend comes next, once credentials from Google arrive. See
+[docs/architecture.md](docs/architecture.md) and
 [docs/getting-drm-credentials.md](docs/getting-drm-credentials.md).
 
 ## Try it

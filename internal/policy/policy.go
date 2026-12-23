@@ -22,20 +22,25 @@ const (
 	// The request's host belongs to no tenant, or the tenant is suspended.
 	ReasonUnknownService   = "unknown_service"
 	ReasonServiceSuspended = "service_suspended"
+	// FairPlay is not set up for the tenant, or the device's SPC was rejected.
+	ReasonFairPlayUnavailable = "fairplay_unavailable"
+	ReasonInvalidSPC          = "invalid_spc"
 )
 
 // Messages are written for viewers, not operators. Players may show them as is.
 var Messages = map[string]string{
-	ReasonInvalidToken:     "We couldn't confirm your account. Sign in again to watch.",
-	ReasonTokenExpired:     "Your session timed out. Press play again.",
-	ReasonNotEntitled:      "Your plan doesn't include this title.",
-	ReasonDeviceRevoked:    "This device was signed out. Sign in again to watch here.",
-	ReasonGeoBlocked:       "This title isn't available in your country.",
-	ReasonSecurityLevel:    "This device can't play this quality securely.",
-	ReasonConcurrency:      "You're watching on too many devices. Stop one to watch here.",
-	ReasonUnknownKey:       "This title isn't ready to play yet.",
-	ReasonUnknownService:   "This video service isn't set up here.",
-	ReasonServiceSuspended: "This video service is paused. Try again later.",
+	ReasonInvalidToken:        "We couldn't confirm your account. Sign in again to watch.",
+	ReasonTokenExpired:        "Your session timed out. Press play again.",
+	ReasonNotEntitled:         "Your plan doesn't include this title.",
+	ReasonDeviceRevoked:       "This device was signed out. Sign in again to watch here.",
+	ReasonGeoBlocked:          "This title isn't available in your country.",
+	ReasonSecurityLevel:       "This device can't play this quality securely.",
+	ReasonConcurrency:         "You're watching on too many devices. Stop one to watch here.",
+	ReasonUnknownKey:          "This title isn't ready to play yet.",
+	ReasonUnknownService:      "This video service isn't set up here.",
+	ReasonServiceSuspended:    "This video service is paused. Try again later.",
+	ReasonFairPlayUnavailable: "This video service can't play on Apple devices yet.",
+	ReasonInvalidSPC:          "This device's playback request couldn't be read. Try again, or update the app.",
 }
 
 // Seconds is a duration written as a whole number of seconds in JSON config.

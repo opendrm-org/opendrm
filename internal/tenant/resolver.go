@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/opendrm-org/opendrm/internal/fairplay"
 	"github.com/opendrm-org/opendrm/internal/keystore"
 	"github.com/opendrm-org/opendrm/internal/license"
 	"github.com/opendrm-org/opendrm/internal/policy"
@@ -27,9 +28,12 @@ type Resolver struct {
 	DefaultPolicies map[string]policy.Policy
 	// DefaultSecret is the default tenant's token secret (from the environment).
 	DefaultSecret []byte
-	StreamLease   time.Duration
-	CacheTTL      time.Duration
-	Now           func() time.Time
+	// DefaultFairPlay (from opendrm.json) is used by the default tenant when
+	// no FairPlay credentials were uploaded for it.
+	DefaultFairPlay *fairplay.Credentials
+	StreamLease     time.Duration
+	CacheTTL        time.Duration
+	Now             func() time.Time
 
 	mu       sync.Mutex
 	hosts    map[string]hostEntry
@@ -47,6 +51,7 @@ type runtime struct {
 	policies map[string]policy.Policy
 	secret   []byte
 	dk       *keystore.LocalMasterKey
+	fairplay *fairplay.Credentials
 	expires  time.Time
 }
 
@@ -96,6 +101,7 @@ func (r *Resolver) Resolve(req *http.Request) (*license.Tenant, error) {
 		TokenSecret: rt.secret,
 		Streams:     ss.streams,
 		Revoked:     ss.revoked,
+		FairPlay:    fairplay.Static{Credentials: rt.fairplay},
 	}, nil
 }
 
@@ -147,7 +153,17 @@ func (r *Resolver) runtime(ctx context.Context, id string) (*runtime, error) {
 		return nil, err
 	}
 	rt = &runtime{status: sec.Status, policies: pols, secret: sec.TokenSecret, dk: sec.DataKey, expires: now.Add(r.ttl())}
+	if sec.Status != Deleted {
+		fp, err := r.Store.loadFairPlay(ctx, id, sec.DataKey)
+		if err != nil && !errors.Is(err, fairplay.ErrNotConfigured) {
+			return nil, err
+		}
+		rt.fairplay = fp
+	}
 	if id == DefaultID {
+		if rt.fairplay == nil {
+			rt.fairplay = r.DefaultFairPlay
+		}
 		for name, p := range r.DefaultPolicies {
 			rt.policies[name] = p
 		}

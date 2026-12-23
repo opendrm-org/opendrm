@@ -37,6 +37,9 @@ Bodies are JSON. Errors look like
 | `DELETE /admin/v1/tenants/{id}/policies/{name}` | |
 | `GET /admin/v1/tenants/{id}/keys[?title=]` | key metadata; key material is never returned |
 | `POST /admin/v1/tenants/{id}/keys` | `{"title", "track", "policy", "requires_hardware"}` |
+| `GET /admin/v1/tenants/{id}/fairplay` | the stored FairPlay credentials described: `subject`, `not_after`, `certificate_sha1`, `encryption_scheme`; never the keys |
+| `PUT /admin/v1/tenants/{id}/fairplay` | `{"certificate", "private_key_1024", "private_key_2048", "provisioning_data", "ask", "encryption_scheme"}`: binary files base64, keys PEM, ASk hex. See [fairplay.md](fairplay.md). |
+| `DELETE /admin/v1/tenants/{id}/fairplay` | |
 | `GET /admin/v1/tenants/{id}/usage[?from=YYYY-MM-DD&to=]` | daily licenses granted/denied and peak streams (default: last 30 days) |
 
 ## Usage and events
@@ -53,6 +56,6 @@ Bodies are JSON. Errors look like
 | 400 | `invalid`, `bad_json`, `bad_date`, `unknown_policy`, `license_malformed`, `license_unknown_key`, `license_bad_signature`, `license_wrong_instance` |
 | 401 | `unauthorized` |
 | 403 | `edition_limit` |
-| 404 | `tenant_not_found`, `key_not_found`, `not_found` |
+| 404 | `tenant_not_found`, `key_not_found`, `fairplay_not_configured`, `not_found` |
 | 409 | `tenant_exists`, `tenant_deleted`, `tenant_not_deleted`, `host_taken`, `secret_from_environment` |
 | 410 | `restore_window_passed` |

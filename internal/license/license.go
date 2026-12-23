@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opendrm-org/opendrm/internal/fairplay"
 	"github.com/opendrm-org/opendrm/internal/keystore"
 	"github.com/opendrm-org/opendrm/internal/policy"
 	"github.com/opendrm-org/opendrm/internal/session"
@@ -28,6 +29,8 @@ type Tenant struct {
 	TokenSecret []byte
 	Streams     *session.Tracker
 	Revoked     *session.Revocations
+	// FairPlay gives the tenant's FairPlay credentials; nil means none.
+	FairPlay fairplay.Source
 }
 
 // Resolver finds the tenant a request is for.
@@ -65,6 +68,11 @@ type Service struct {
 	Log            *slog.Logger
 	// Usage is optional.
 	Usage Usage
+	// FairPlay is the Apple Key Server Module that wraps keys for FairPlay.
+	// Nil turns the FairPlay endpoints off.
+	FairPlay *fairplay.Client
+	// FairPlayLease is how long a FairPlay key stays usable on the device.
+	FairPlayLease time.Duration
 }
 
 const maxBody = 64 << 10
@@ -74,6 +82,8 @@ func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/license/clearkey", s.clearKey)
 	mux.HandleFunc("GET /v1/hls-key/{kid}", s.hlsKey)
+	mux.HandleFunc("POST /v1/license/fairplay", s.fairPlay)
+	mux.HandleFunc("GET /v1/fairplay/certificate", s.fairPlayCertificate)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
